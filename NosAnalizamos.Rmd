@@ -1,0 +1,388 @@
+---
+title: "NosAnalizamos"
+output: html_document
+date: "2026-05-23"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+
+if (!require("pacman")) install.packages("pacman")
+
+pacman::p_load(
+  tidyverse,
+  readr,
+  GGally,
+  lubridate
+)
+
+```
+
+
+
+```{r}
+library(readr)
+library(dplyr)
+
+raw <- read_tsv("data/NosAutoanalizamos2022 - Hoja1.tsv", col_names = FALSE)
+
+# Encontrar fila de cabecera
+fila_header <- which(apply(raw, 1, function(x) any(x == "Id")))[1]
+
+# Extraer nombres de columnas
+nombres <- as.character(unlist(raw[fila_header, ]))
+
+# Arreglar nombres vacíos
+nombres[nombres == "" | is.na(nombres)] <- paste0("V", which(nombres == "" | is.na(nombres)))
+
+# Asignar nombres
+colnames(raw) <- nombres
+
+# Seleccionar datos
+datos <- raw[(fila_header + 1):nrow(raw), ]
+
+# Eliminar filas vacías
+datos <- datos %>% filter(rowSums(is.na(.)) != ncol(.))
+
+colnames(datos)
+head(datos)
+
+```
+
+
+```{r}
+datos <- datos %>% filter(Id != "martsobm")
+
+datos$Sex <- tolower(datos$Sex)
+
+datos$Sex <- case_when(
+  datos$Sex %in% c("masculino", "m") ~ "M",
+  datos$Sex %in% c("femenino", "f") ~ "F",
+  TRUE ~ NA_character_
+)
+
+datos$Smoke <- tolower(datos$Smoke)
+
+datos$Smoke <- case_when(
+  datos$Smoke %in% c("si", "sí") ~ "Si",
+  datos$Smoke == "no" ~ "No",
+  TRUE ~ NA_character_
+)
+
+datos$Age <- as.numeric(datos$Age)
+datos$Height <- as.numeric(datos$Height)
+datos$Pulse <- as.numeric(datos$Pulse)
+datos$Hwork <- as.numeric(datos$Hwork)
+datos$HSt <- as.numeric(datos$HSt)
+datos$Wr.Hnd <- as.numeric(datos$Wr.Hnd)
+glimpse(datos)
+summary(datos)
+```
+
+
+```{r}
+cols_notas <- c("ALG", "ANM", "FP", "DCS", "MD")
+
+# Convertir a carácter
+datos[cols_notas] <- datos[cols_notas] %>%
+  mutate(across(everything(), as.character))
+
+# Comas → puntos
+datos[cols_notas] <- datos[cols_notas] %>%
+  mutate(across(everything(), ~ gsub(",", ".", .)))
+
+# NC → 3
+datos[cols_notas] <- datos[cols_notas] %>%
+  mutate(across(everything(), ~ ifelse(. == "NC", "3", .)))
+
+# Valores no válidos → NA
+datos[cols_notas] <- datos[cols_notas] %>%
+  mutate(across(everything(),
+                ~ ifelse(grepl("^\\d+(\\.\\d+)?$", .), ., NA)))
+
+# Convertir a numérico
+datos[cols_notas] <- datos[cols_notas] %>%
+  mutate(across(everything(), as.numeric))
+
+str(datos$FP)
+
+
+```
+
+```{r}
+tabla_estadisticos <- data.frame(
+  Asignatura = cols_notas,
+
+  Min = c(
+    min(datos$ALG, na.rm = TRUE),
+    min(datos$ANM, na.rm = TRUE),
+    min(datos$FP,  na.rm = TRUE),
+    min(datos$DCS, na.rm = TRUE),
+    min(datos$MD,  na.rm = TRUE)
+  ),
+
+  P25 = c(
+    quantile(datos$ALG, 0.25, na.rm = TRUE),
+    quantile(datos$ANM, 0.25, na.rm = TRUE),
+    quantile(datos$FP,  0.25, na.rm = TRUE),
+    quantile(datos$DCS, 0.25, na.rm = TRUE),
+    quantile(datos$MD,  0.25, na.rm = TRUE)
+  ),
+
+  Mediana = c(
+    median(datos$ALG, na.rm = TRUE),
+    median(datos$ANM, na.rm = TRUE),
+    median(datos$FP,  na.rm = TRUE),
+    median(datos$DCS, na.rm = TRUE),
+    median(datos$MD,  na.rm = TRUE)
+  ),
+
+  Media = c(
+    mean(datos$ALG, na.rm = TRUE),
+    mean(datos$ANM, na.rm = TRUE),
+    mean(datos$FP,  na.rm = TRUE),
+    mean(datos$DCS, na.rm = TRUE),
+    mean(datos$MD,  na.rm = TRUE)
+  ),
+
+  SD = c(
+    sd(datos$ALG, na.rm = TRUE),
+    sd(datos$ANM, na.rm = TRUE),
+    sd(datos$FP,  na.rm = TRUE),
+    sd(datos$DCS, na.rm = TRUE),
+    sd(datos$MD,  na.rm = TRUE)
+  ),
+
+  P75 = c(
+    quantile(datos$ALG, 0.75, na.rm = TRUE),
+    quantile(datos$ANM, 0.75, na.rm = TRUE),
+    quantile(datos$FP,  0.75, na.rm = TRUE),
+    quantile(datos$DCS, 0.75, na.rm = TRUE),
+    quantile(datos$MD,  0.75, na.rm = TRUE)
+  ),
+
+  Max = c(
+    max(datos$ALG, na.rm = TRUE),
+    max(datos$ANM, na.rm = TRUE),
+    max(datos$FP,  na.rm = TRUE),
+    max(datos$DCS, na.rm = TRUE),
+    max(datos$MD,  na.rm = TRUE)
+  )
+)
+
+
+tabla_estadisticos[,-1] <- round(tabla_estadisticos[,-1], 2)
+
+
+tabla_estadisticos
+```
+
+```{r}
+library(GGally)
+
+ggpairs(datos[cols_notas])
+```
+
+
+```{r}
+cor_pearson <- cor(datos[cols_notas], use = "complete.obs", method = "pearson")
+
+cor_pearson
+
+cor_spearman <- cor(datos[cols_notas], use = "complete.obs", method = "spearman")
+
+cor_spearman
+
+
+covarianza <- cov(datos[cols_notas], use = "complete.obs")
+
+covarianza
+
+cor_pearson[cor_pearson == 1] <- NA
+
+max(cor_pearson, na.rm = TRUE)
+
+which(cor_pearson == max(cor_pearson, na.rm = TRUE), arr.ind = TRUE)
+
+rownames(cor_pearson)
+colnames(cor_pearson)
+#La mayor correlación lineal según el método de Pearson se da entre las asignaturas ALG y MD, con un valor de aproximadamente 0.80.Esto indica una relación positiva fuerte entre ambas variables.
+#Este resultado también se confirma con la correlación de Spearman, que presenta igualmente el valor más alto para este par de variables.
+```
+
+
+```{r}
+datos_long <- datos %>%
+  pivot_longer(cols_notas, names_to = "Asignatura", values_to = "Nota")
+
+ggplot(datos_long, aes(x = Asignatura, y = Nota)) +
+  geom_boxplot()
+
+#El diagrama de cajas muestra que la asignatura con mayor mediana es ANM, mientras que FP presenta la más baja.
+#La asignatura FP presenta la mayor dispersión de notas, lo que indica mayor variabilidad entre estudiantes, mientras que ANM es más homogénea.
+#Se observan varios outliers en todas las asignaturas, especialmente valores bajos en ALG, ANM y DCS.
+```
+
+
+
+```{r}
+ggplot(datos_long, aes(x = Asignatura, y = Nota, fill = Sex)) +
+  geom_boxplot()
+
+#No existen diferencias significativas en las calificaciones entre los dos grupos
+#Se observa una ligera tendencia a mayores medianas en el grupo M en varias asignaturas, aunque las diferencias no son muy pronunciadas.
+#La dispersión y la presencia de outliers es similar en ambos grupos, lo que indica que el sexo no parece ser un factor determinante en el rendimiento académico.
+
+
+```
+
+
+```{r}
+datos_completos <- datos %>%
+  filter(!is.na(ALG) & !is.na(ANM) & !is.na(FP) & !is.na(DCS) & !is.na(MD))
+
+datos_long_comp <- datos_completos %>%
+  pivot_longer(cols_notas, names_to = "Asignatura", values_to = "Nota")
+
+
+ggplot(datos_long_comp, aes(x = Id, y = Nota, color = Asignatura, group = Asignatura)) +
+  geom_line() +
+  geom_point() +
+  theme(axis.text.x = element_text(angle = 90))
+
+#Se observa que las asignaturas ANM y DCS presentan, en general, las calificaciones más altas y un comportamiento más estable.
+# FP muestra una mayor variabilidad y valores más bajos, indicando mayor dificultad o dispersión en el rendimiento de los estudiantes.
+#se detectan algunos valores extremos en varias asignaturas, lo que indica la existencia de alumnos con resultados notablemente inferiores al resto.
+```
+
+
+```{r}
+raw <- read_tsv("data/NosAutoanalizamos2026 - NosAutoanalizamos (1).tsv", col_names = FALSE)
+
+
+fila_header <- which(apply(raw, 1, function(x) any(x == "Id")))[1]
+
+
+nombres <- as.character(unlist(raw[fila_header, ]))
+
+
+nombres[nombres == "" | is.na(nombres)] <- paste0("V", seq_along(nombres))[nombres == "" | is.na(nombres)]
+
+colnames(raw) <- nombres
+
+
+datos <- raw[(fila_header + 1):nrow(raw), ]
+
+
+datos <- datos %>% filter(rowSums(is.na(.)) != ncol(.))
+
+colnames(datos)
+
+```
+```{r}
+datos <- datos %>% filter(Id != "martsobm")
+datos$Sex <- tolower(datos$Sex)
+
+datos$Sex <- case_when(
+  datos$Sex %in% c("masculino", "m") ~ "M",
+  datos$Sex %in% c("femenino", "f") ~ "F",
+  TRUE ~ NA_character_
+)
+
+datos$Smoke <- tolower(datos$Smoke)
+
+datos$Smoke <- case_when(
+  datos$Smoke %in% c("si", "sí") ~ "Si",
+  datos$Smoke == "no" ~ "No",
+  TRUE ~ NA_character_
+)
+
+datos$Age <- as.numeric(datos$Age)
+datos$Height <- as.numeric(datos$Height)
+datos$Pulse <- as.numeric(datos$Pulse)
+datos$Hwork <- as.numeric(datos$Hwork)
+datos$HSt <- as.numeric(datos$HSt)
+datos$Wr.Hnd <- as.numeric(datos$Wr.Hnd)
+```
+
+
+
+```{r}
+#EDAD MAS JOVEN
+library(lubridate)
+
+datos$FechaNac <- dmy(datos$`FechaNac(DD-MM-YYY)`)
+
+edad <- as.numeric(interval(datos$FechaNac, dmy("01-02-2026")) / years(1))
+
+min(edad, na.rm = TRUE)
+#18 AÑOS
+
+
+#CUANTOS ALUMNOS TRABAJAN
+sum(datos$Hwork > 0, na.rm = TRUE)
+#14 ALUMNOS TRABAJAN
+
+
+#MAS HOMBRES O MUJERES FUMADORAS
+table(datos$Sex, datos$Smoke)
+#Hay 7 hombres fumadores y 0 mujeres fumadoras
+
+
+#Media y varianza de Wr.Hnd por sexo
+datos %>%
+  group_by(Sex) %>%
+  summarise(
+    media = mean(Wr.Hnd, na.rm = TRUE),
+    varianza = var(Wr.Hnd, na.rm = TRUE)
+  )
+#La variable Wr.Hnd presenta una media de 18.26 en mujeres y 19.96 en hombres, lo que indica que, en promedio, los hombres presentan un mayor valor en esta variable.
+#En cuanto a la dispersión, la varianza es mayor en mujeres (4.20) que en hombres (1.78), lo que indica una mayor variabilidad en los valores correspondientes al grupo femenino.
+
+
+
+#Existe relación entre sexo y mano (NW.Hnd)
+tabla <- table(datos$Sex, datos$NW.Hnd)
+
+tabla
+
+chisq.test(tabla)
+#No existe relación significativa entre el sexo y la mano con la que se escribe (NW.Hnd)+
+
+
+#Relación Height vs Wr.Hnd
+cor(datos$Height, datos$Wr.Hnd, use = "complete.obs")
+#Relación positiva débil
+
+
+#Outliers con Hampel
+
+library(pracma)
+
+hampel(datos$Height, k = 3, t0 = 3)
+#se detecta la presencia de un valor atípico, correspondiente a la observación con índice 19.
+#Por tanto existe al menos un outlier en la variable altura.
+
+
+# Imputación media de FP
+mean(datos$FP, na.rm = TRUE)
+#MEDIA = 4.4
+
+
+#Imputación por PulseCat
+datos$PulseCat <- ifelse(datos$Pulse >= 65, "PulseH", "PulseL")
+
+datos %>%
+  group_by(PulseCat) %>%
+  summarise(media_FP = mean(FP, na.rm = TRUE))
+#5.10 para los individuos con Pulse ≥ 65 (PulseH)
+#4.14 para los individuos con Pulse < 65 (PulseL)
+#Este método permite una imputación más ajustada que la media global, ya que tiene en cuenta información adicional de los datos
+
+
+#No se puede afirmar la existencia de una relación lineal directa ni de causalidad entre el ritmo cardíaco y las calificaciones en ALG sin realizar un análisis estadístico riguroso.
+#La afirmación planteada no está justificada con los datos disponibles y podría corresponder a una relación espuria.
+
+```
+
